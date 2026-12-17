@@ -1,4 +1,34 @@
-# KNOCK KNOCK / The Unknown Box
+# KNOCK KNOCK · Robot with Care
+
+## 声纹与小岛
+
+敲两下，等它回一声。下次再来，方盒会先敲出你上次留下的那段停顿。
+
+![夜间的方盒先敲了两下，手机上的同心声纹记下了第三拍](./docs/echo-night.webp)
+
+这是从 Robot with Care 课程项目延伸出来的网页原型。方盒没有五官，声音、透过外壳的光和轻微的倾身动作，都是它的回应。网页可以直接操作，无需连接硬件。
+
+- **此刻**　两秒内敲两下，也可以长按或左右拖动。等它回过一声，点「让它先敲」，听完再接最后一拍。
+- **手记**　点开一段合奏，听那天两声之间停了多久。最近 40 段保存在当前浏览器里。
+- **捎信**　选一段合奏，声纹会散成岛边的水波。复制链接发给朋友，朋友听完前两拍，自己接第三拍，再把回信链接发给你。
+
+声音由浏览器合成，不需要麦克风。链接只记录起拍方和节奏间隔。手记留在本机，回信由双方手动转发。跨设备体验需要双方都能打开的站点地址。
+
+### 在本地运行
+
+```sh
+npm ci
+npm run dev
+```
+
+- `npm test` 运行节奏、回信和本地记忆测试。
+- `npm run build` 构建完整站点。访问时加上 `?edition=classic` 可以打开课程初版。
+- `npm run build:embed` 在 `dist/knock-demo/` 生成独立嵌入包，复制整个目录到个站的 `public/knock-demo/` 即可。
+
+[课程演示视频](./course-materials/knockknock-product-video.mp4) · [最初的设计过程](./docs/project-story.md)
+
+<details>
+<summary>课程初版 The Unknown Box 的设计说明、操作方法与文档</summary>
 
 > 看不见它，但它会回应。
 >
@@ -109,3 +139,5 @@ npm run preview
 - [质量检查记录](./docs/qa-report.md)
 - [GitHub 源码仓库](https://github.com/wongolivia336-a11y/knockknock)
 - [Vercel 在线预览](https://knockknock-theta.vercel.app/)
+
+</details>

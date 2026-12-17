@@ -1,0 +1,146 @@
+.kk-sound-art {
+  --sa-me: #c75325;
+  --sa-box: #476e71;
+  --sa-friend: #806599;
+  --sa-x: 173px;
+  --sa-curve: cubic-bezier(.4, 0, .17, 1);
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.kk-sound-art[data-night="true"] {
+  --sa-me: #ffba77;
+  --sa-box: #b3d2d0;
+  --sa-friend: #d5b0ed;
+}
+
+.kk-sound-art[data-arrived="true"] { --sa-x: 144px; }
+.kk-sound-art .sa-paper { mix-blend-mode: multiply; opacity: .22; }
+.kk-sound-art[data-night="true"] .sa-paper { mix-blend-mode: screen; opacity: .26; }
+.kk-sound-art[data-island="true"] .sa-paper { mix-blend-mode: overlay; opacity: .48; }
+
+.kk-sound-art .sa-fog,
+.kk-sound-art .sa-coast,
+.kk-sound-art .sa-guides,
+.kk-sound-art .sa-voice,
+.kk-sound-art .sa-wake,
+.kk-sound-art .sa-sail {
+  transition: opacity .48s var(--sa-curve), transform .86s var(--sa-curve);
+}
+
+.kk-sound-art .sa-coast {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+.kk-sound-art .sa-surface {
+  transform: translate(140px, 112px);
+  transition: transform .86s var(--sa-curve);
+}
+
+.kk-sound-art .sa-guides { opacity: .28; }
+.kk-sound-art .sa-wake { opacity: 0; }
+.kk-sound-art .sa-sail {
+  opacity: 0;
+  transform: translate(var(--sa-x), 176px);
+}
+
+.kk-sound-art .sa-ring {
+  transition: transform .42s ease-out, stroke .45s ease;
+  animation: sa-ink .52s ease-out;
+}
+
+/* One continuous gesture collapses the sound rings into a sailboat's wake. */
+.kk-sound-art[data-island="true"] .sa-surface {
+  transform: translate(var(--sa-x), 164px) scale(.54, .15);
+}
+
+.kk-sound-art[data-island="true"] .sa-fog,
+.kk-sound-art[data-island="true"] .sa-guides,
+.kk-sound-art[data-island="true"] .sa-voice {
+  opacity: 0;
+  transition-delay: .12s;
+}
+
+.kk-sound-art[data-island="true"] .sa-coast {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.kk-sound-art[data-island="true"] .sa-wake {
+  opacity: .88;
+  transition-delay: .28s;
+}
+
+.kk-sound-art[data-island="true"] .sa-sail {
+  opacity: 1;
+  transform: translate(var(--sa-x), 164px);
+  transition-delay: .31s, 0s;
+}
+
+@starting-style {
+  .kk-sound-art[data-island="true"] .sa-surface { transform: translate(140px, 112px); }
+  .kk-sound-art[data-island="true"] .sa-coast,
+  .kk-sound-art[data-island="true"] .sa-wake,
+  .kk-sound-art[data-island="true"] .sa-sail { opacity: 0; }
+  .kk-sound-art[data-island="true"] .sa-voice { opacity: 1; }
+}
+
+.kk-sound-art .sa-hit { animation: sa-beat .94s ease-out both; }
+.kk-sound-art .sa-glow,
+.kk-sound-art .sa-flash,
+.kk-sound-art .sa-beacon {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.kk-sound-art .sa-flash { animation: sa-flare .66s ease-out both; }
+.kk-sound-art .sa-glow { opacity: .58; }
+.kk-sound-art[data-island="false"] .sa-glow { animation: sa-drift 7s ease-in-out infinite alternate; }
+.kk-sound-art[data-island="false"][data-playing="true"] .sa-voice { animation: sa-swell 1.45s ease-in-out infinite; }
+.kk-sound-art[data-island="true"] .sa-beacon { animation: sa-light 4.5s ease-in-out infinite alternate; }
+.kk-sound-art[data-island="true"] .sa-glint { animation: sa-water 3.4s ease-in-out infinite alternate; }
+.kk-sound-art[data-island="true"] .sa-boat { animation: sa-float 3.1s ease-in-out infinite alternate; }
+
+@keyframes sa-ink { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sa-swell { 50% { transform: scale(1.029); } }
+@keyframes sa-beat {
+  0% { transform: scale(.1); opacity: 0; }
+  9% { opacity: .73; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+@keyframes sa-flare {
+  0% { transform: scale(.36); opacity: .3; }
+  18% { opacity: 1; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
+@keyframes sa-drift {
+  from { transform: translate(-5px, 5px) scale(.95); opacity: .41; }
+  to { transform: translate(10px, -9px) scale(1.28); opacity: .66; }
+}
+@keyframes sa-water {
+  from { transform: translateX(-3px); opacity: .44; }
+  to { transform: translateX(3px); opacity: .82; }
+}
+@keyframes sa-light {
+  from { transform: scale(.86); opacity: .76; }
+  to { transform: scale(1.1); opacity: 1; }
+}
+@keyframes sa-float {
+  from { transform: translateY(-1.6px) rotate(-3deg); }
+  to { transform: translateY(.8px) rotate(2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kk-sound-art,
+  .kk-sound-art * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .kk-sound-art .sa-hit,
+  .kk-sound-art .sa-flash { display: none; }
+}
