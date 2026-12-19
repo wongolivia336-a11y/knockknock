@@ -1,14 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Cube from './Cube.jsx';
-import SoundArt from './SoundArt.jsx';
-import { LIGHT_PRESETS, getLightPreset } from './lightPresets.js';
+import { CARE_KEY, readCare, bond, discover, rhythmKind, resultFor, freshCare, temperament } from './care.js';
+import Companion from './Companion.jsx';
+import { ISLE_KEY, newIsland, restoreIsland, readPortal, acceptVisit } from './archipelago.js';
+import { getLightPreset } from './lightPresets.js';
+import { CoverWall, UnknownBoxScene } from './BoxScene.jsx';
 import { pair, memory, letterURL, readLetter, readBook, STORAGE } from './rhythm.js';
 import { createSession } from './session.js';
 import { makeSound } from './sound.js';
 import './echo.css';
+import './companion.css';
+import './islands.css';
 
 const actors = { me: '我', box: '它', friend: '朋友' };
+const answering = { me: '朋友', box: '朋友的盒子', friend: '我' };
 const skinKey = 'knock-knock-light-skin-v1';
 const get = (key) => {
   try {
@@ -32,9 +38,10 @@ const timeLabel = (v) =>
 const initial = {
   phase: 'idle',
   title: '里面有人吗？',
-  note: '轻敲方盒两下，等一等。',
+  note: '轻敲两下，它会记住你停了多久。',
   actor: 'box',
   pulse: 0,
+  feedback: { type: "idle", stamp: 0 },
   beats: [],
   playing: null,
 };
@@ -66,6 +73,7 @@ function Icon({ name, size = 21 }) {
         <path d="M3 7h4M3 12h4M3 17h4M10 8h6M10 12h4" />
       </>
     ),
+    grow: <path d="M12 21v-7C12 7 16 4 22 4c0 6-4 10-10 10Zm0 3C5 17 2 14 2 8c6 0 10 3 10 9ZM7 21h10" />,
     post: <path d="M2 12L21 4L16 21L10 15L2 12ZM10 15L21 4M10 15l-1 5 4-2" />,
     play: <path d="M7 4L20 12L7 20Z" fill="currentColor" />,
     pause: <path strokeWidth="3" d="M8 5V19M16 5V19" />,
@@ -100,7 +108,7 @@ function Icon({ name, size = 21 }) {
   );
 }
 
-function Wave({ beats, active, onPlay }) {
+function Wave({ beats, active, onPlay, returning = false }) {
   const duration = beats.at(-1).at + 450;
   const bars = Array.from({ length: 36 }, (_, i) => {
     const t = (i * duration) / 36;
@@ -132,7 +140,7 @@ function Wave({ beats, active, onPlay }) {
       <div className="legend">
         {[...new Set(beats.map((b) => b.by))].map((a) => (
           <span key={a} className={a}>
-            {actors[a]}
+            {(returning ? answering : actors)[a]}
           </span>
         ))}
       </div>
@@ -178,6 +186,7 @@ function PhysicalBox({ session, state, night, preset, knock }) {
       clearTimeout(h.timer);
     }
     contact(e);
+    if (h.held && Math.hypot(x, y) > 23) session.stroke();
     if (h.drag) {
       const bound = (n) => Math.max(-1, Math.min(1, n / 135));
       rotate({ x: bound(x), y: bound(y) });
@@ -189,7 +198,7 @@ function PhysicalBox({ session, state, night, preset, knock }) {
     clearTimeout(h.timer);
     hand.current = null;
     if (h.drag) rotate({ x: 0, y: 0 });
-    else if (h.held) session.release();
+    else if (h.held) session.release(cancelled);
     else if (!cancelled) knock();
   }
   useEffect(() => () => clearTimeout(hand.current?.timer), []);
@@ -220,9 +229,9 @@ function PhysicalBox({ session, state, night, preset, knock }) {
   );
 }
 
-function CopyLink({ beats, returned }) {
+function CopyLink({ beats, returned, href, label, copied }) {
   const [status, set] = useState('');
-  const url = letterURL(location.href, beats);
+  const url = href || letterURL(location.href, beats);
   useEffect(() => set(''), [url]);
   async function copy() {
     try {
@@ -239,7 +248,7 @@ function CopyLink({ beats, returned }) {
     </label>
   ) : (
     <button className="post" onClick={copy}>
-      {status === 'copied' ? '已复制，发给朋友吧' : returned ? '复制回信链接' : '复制捎信链接'}
+      {status === 'copied' ? (copied || '已复制，发给朋友吧') : label || (returned ? '复制回信链接' : '复制捎信链接')}
     </button>
   );
 }
@@ -260,25 +269,54 @@ function App() {
   const [night, setNight] = useState(() => get('kk.night') === 'yes');
   const [muted, setMuted] = useState(() => get('kk.mute') === 'yes');
   const [preset, setPreset] = useState(() => getLightPreset(get(skinKey)));
+  const [preview, setPreview] = useState(null);
   const [state, set] = useState(initial);
   const [book, setBook] = useState(() => readBook(get(STORAGE)));
+  const [care, setCare] = useState(() => readCare(get(CARE_KEY), book));
+  const [home, setHome] = useState(() => restoreIsland(get(ISLE_KEY), care));
+  const [port, setPort] = useState(() => readPortal(location.hash) || { type: 'home' });
+  const [islandSaved, islandPersisted] = useState(true);
+  const [practice, setPractice] = useState(null);
+  const [writing, setWriting] = useState(false);
   const [saved, persisted] = useState(true);
   const [letter, setLetter] = useState(() => readLetter(location.hash));
   const [chosen, choose] = useState(null);
-  const [tab, setTab] = useState(() => (letter ? 'post' : 'now'));
+  const [tab, setTab] = useState(() => (letter || port.type !== 'home' ? 'post' : 'now'));
   const [recipient, reply] = useState(false);
   const [viewed, select] = useState(null);
-  const [confirming, confirm] = useState(false);
+  function note(kind, date = Date.now(), log = true) {
+    setCare(old => discover(old, kind, date, log));
+  }
   const hasOpened = useRef(false);
   const [session] = useState(() =>
     createSession({
       sound: makeSound(),
-      change: (patch, pulse) => set((old) => ({ ...old, ...patch, pulse: old.pulse + (pulse ? 1 : 0) })),
+      change: (patch, pulse) => {
+        const feedback = pulse && {
+          type: ({ hold: 'touch', answer: 'reply', tap: 'knock' })[patch.phase] || patch.phase,
+          stamp: Date.now(),
+        };
+        set((old) => ({
+          ...old, ...patch, feedback: feedback || old.feedback,
+          pulse: old.pulse + (pulse ? 1 : 0),
+        }));
+      },
+      care: note,
       save: (entry) => {
+        const kind = rhythmKind(entry.beats);
+        note(kind, entry.date, false);
+        if (kind === 'friend') entry = { ...entry, returning: true };
         choose(null);
         setBook((items) => [entry, ...items].slice(0, 40));
       },
-      complete: (beats) => {
+      complete: (beats, demo) => {
+        if (demo) {
+          const result = resultFor(beats);
+          setPractice({ beats, ...result });
+          setCare(old => ({ ...old, best: Math.min(old.best ?? Infinity, Math.abs(result.error)) }));
+          if (result.matched) note('game');
+          return;
+        }
         setLetter(beats);
         reply(true);
       },
@@ -286,26 +324,55 @@ function App() {
   );
   const ask = memory(book);
   const chosenBeat = chosen || book.find((e) => e.beats[2].by !== 'friend')?.beats;
-  const opening = letter || chosenBeat?.slice(0, 2) || [];
+  const opening = practice?.beats || letter || chosenBeat?.slice(0, 2) || [];
   const island = tab === 'post';
-  const fromFriend = island && letter?.length === 2;
+  const fromFriend = island && !practice && letter?.length === 2;
   const active = state.playing !== null;
   const invited = session.mode === 'catch' || session.mode === 'reply';
-  const sending = letter?.length === 3;
+  const sending = !practice && letter?.length === 3;
   const replay = (beats, id) => {
     session.unlock();
     session.replay(beats, id);
   };
 
+  function openIsland(destination = { type: 'home' }) {
+    session.cancel();
+    set(initial);
+    setPractice(null);
+    setLetter(null);
+    setWriting(false);
+    reply(false);
+    select(null);
+    if (readPortal(location.hash) || location.hash.startsWith('#kk1-'))
+      history.replaceState(null, '', location.pathname + location.search);
+    setPort(destination);
+    setTab('post');
+  }
   function changeTab(next) {
     if (tab === next) return;
-    if (session.mode === 'replay' || session.mode === 'reply' || session.mode === 'receiving')
+    if (session.mode !== 'idle' || tab === 'post' || next === 'now') {
       session.cancel();
-    if (tab === 'post' && session.mode === 'idle' && letter)
-      set((old) => ({ ...initial, pulse: old.pulse }));
+      set(initial);
+    }
+    setPractice(null);
+    setWriting(false);
     select(null);
-    confirm(false);
     setTab(next);
+  }
+  function startGame(gap) {
+    const beats = pair(gap, 'box');
+    session.unlock();
+    setPractice({ beats });
+    session.invite(beats, true, true);
+  }
+  function stopGame() {
+    session.cancel();
+    setPractice(null);
+    set(initial);
+  }
+  function act(kind) {
+    session.unlock();
+    session.interact(kind);
   }
   function invite() {
     if (!ask) return;
@@ -315,6 +382,11 @@ function App() {
   }
   function knock() {
     session.unlock();
+    if (island && practice) {
+      if (session.mode === 'reply') session.tap();
+      else if (session.mode !== 'receiving') startGame(practice.beats[1].at);
+      return;
+    }
     if (fromFriend) {
       if (session.mode === 'reply') session.tap();
       else if (session.mode !== 'receiving') session.invite(opening, true);
@@ -326,33 +398,61 @@ function App() {
   }
   function ownLetter(beats = null) {
     session.cancel();
+    select(null);
+    setPractice(null);
+    setWriting(true);
     setLetter(null);
     reply(false);
     choose(beats);
-    if (location.hash.startsWith('#kk1-'))
+    setPort({ type: 'home' });
+    if (readPortal(location.hash) || location.hash.startsWith('#kk1-'))
       history.replaceState(null, '', location.pathname + location.search);
     setTab('post');
   }
   function addReceived() {
+    note('friend', Date.now(), false);
     setBook((items) =>
       [{ date: Date.now(), beats: letter, title: '朋友补上了最后一拍' }, ...items].slice(0, 40),
     );
   }
   useEffect(() => {
     session.setHabit(book.filter((e) => e.beats[2].by !== 'friend').length);
-    persisted(put(STORAGE, JSON.stringify(book)));
-  }, [book, session]);
+    const rhythmSaved = put(STORAGE, JSON.stringify(book));
+    const careSaved = put(CARE_KEY, JSON.stringify(care));
+    persisted(rhythmSaved && careSaved);
+  }, [book, care, session]);
+  useEffect(() => {
+    const updated = JSON.stringify(home);
+    islandPersisted(get(ISLE_KEY) === updated || put(ISLE_KEY, updated));
+  }, [home]);
+  useEffect(() => {
+    // Invitation and return links can open a second tab on the same device.
+    const refresh = (event) => {
+      if (event.key !== ISLE_KEY || !event.newValue) return;
+      const latest = readCare(get(CARE_KEY), readBook(get(STORAGE)));
+      const next = restoreIsland(event.newValue, latest);
+      if (next.id === home.id) setHome(next);
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [home.id]);
   useEffect(() => {
     session.setMuted(muted);
   }, [session, muted]);
   useEffect(() => {
     const hash = () => {
-      if (location.hash && !location.hash.startsWith('#kk1-')) return;
+      const destination = readPortal(location.hash);
+      if (location.hash && !destination && !location.hash.startsWith('#kk1-')) return;
+      setPort(destination || { type: 'home' });
       const item = readLetter(location.hash);
       session.cancel();
       reply(false);
+      set(initial);
+      setPractice(null);
+      setWriting(false);
+      select(null);
       setLetter(item);
-      if (item) setTab('post');
+      if (item || destination) setTab('post');
     };
     function visibility() {
       if (document.hidden) {
@@ -369,12 +469,20 @@ function App() {
     };
   }, [session]);
 
+  useEffect(() => {
+    if (!['isle','visit','invalid'].includes(port.type) || window.innerWidth > 655) return;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector('.device')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [port]);
+
   // Offer a single remembered greeting on the next visit. The visual beats
   // work even if a browser hasn't unlocked audio yet.
   useEffect(() => {
     if (hasOpened.current) return;
     hasOpened.current = true;
-    if (!ask || letter) return;
+    if (!ask || letter || port.type !== 'home') return;
     let timer;
     function abort() {
       clearTimeout(timer);
@@ -392,7 +500,30 @@ function App() {
     };
   }, []);
 
+  function clear() {
+    session.cancel();
+    setBook([]);
+    setCare(freshCare());
+    setHome(newIsland());
+    choose(null);
+    select(null);
+    set(initial);
+    setPractice(null);
+    setLetter(null);
+    reply(false);
+    setWriting(false);
+    setPort({ type: 'home' });
+    if (readPortal(location.hash) || location.hash.startsWith('#kk1-'))
+      history.replaceState(null, '', location.pathname + location.search);
+  }
+  const progress = bond(care);
+  const trait = temperament(care, book);
   const guide =
+    island && !practice && ['isle','local','visit'].includes(port.type) && state.phase === 'idle' ? '岛上的礼物，也有自己的声音。' :
+    island && practice && session.mode === 'idle' ? (practice.matched ? '合上拍子了。' : '再试一回？') :
+    state.phase === 'stroke' ? '光追上了你的指尖。' :
+    state.phase === 'listen' ? '听它呼吸，一长一短。' :
+    state.phase === 'feed' ? '一小粒光，收到了。' :
     state.phase === 'hold'
       ? '光留在手边了。'
       : invited
@@ -408,18 +539,7 @@ function App() {
                 : island && opening.length
                   ? '听，海面上也有回声。'
                   : '敲两下，等它回一声。';
-  const current = viewed || state;
-  const beats = island ? opening : current.beats;
-  const date = viewed?.date || clock;
   const replySaved = letter && book.some((e) => JSON.stringify(e.beats) === JSON.stringify(letter));
-  const waiting = fromFriend && session.mode === 'receiving';
-  const displayTitle = fromFriend
-    ? '你收到两声敲门'
-    : sending
-      ? recipient
-        ? '第三声，等你回寄'
-        : '小船带回了第三声'
-      : '寄两声给朋友';
   const audioLabel = muted ? '开启声音' : '静音';
   return (
     <div className={'shell' + (night ? ' dark' : '')} onPointerDownCapture={() => session.unlock()}>
@@ -467,13 +587,18 @@ function App() {
         <main className="stage">
           <div className="desk">
             <section className="lab" aria-label="方盒">
-              <PhysicalBox session={session} state={state} night={night} preset={preset} knock={knock} />
+              <UnknownBoxScene
+                onTouch={knock} pace={trait.pace} session={session} feedback={state.feedback}
+                activePresetId={preset.id} previewPresetId={preview}
+                fallback={<PhysicalBox session={session} state={state} night={night}
+                  preset={preview ? getLightPreset(preview) : preset} knock={knock} />}
+              />
               <div className="caption">
                 <strong id="guide" role="status">
                   {guide}
                 </strong>
-                <small>长按安抚　·　横拖转向</small>
-                {ask && !island && (
+                <small>长按安抚　·　按住轻抚　·　横拖转向</small>
+                {ask && !island && session.mode === 'idle' && (
                   <button
                     className="again"
                     onClick={() => {
@@ -487,251 +612,31 @@ function App() {
                 )}
               </div>
             </section>
-            <section className="device" aria-label="随身手记">
-              <div className="screen">
-                <div className="status line">
-                  <span>{timeLabel(clock)}</span>
-                  <span>
-                    <Icon name="signal" size={14} /> <Icon name="battery" size={21} />
-                  </span>
-                </div>
-                <div className="phone-head line">
-                  <span>{island ? '声音明信片' : dateLabel(date)}</span>
-                  <span className="time">KNOCK  KNOCK</span>
-                </div>
-                {tab === 'book' ? (
-                  <div className="content journal">
-                    <h2>相处手记</h2>
-                    <p>{saved ? '最近 40 段，只留在这台设备上。' : '无法本地保存，本次仍可回放。'}</p>
-                    <div className="entries">
-                      {!book.length && (
-                        <div className="vacant">
-                          <Icon name="book" size={35} />
-                          <p>
-                            等你们第一次有问有答，
-                            <br />
-                            就能在这里再听一遍。
-                          </p>
-                        </div>
-                      )}
-                      {book.map((e, i) => (
-                        <div key={e.date} className="note">
-                          <button
-                            className="note-title"
-                            onClick={() => {
-                              changeTab('now');
-                              select(e);
-                            }}
-                          >
-                            <small className="time">
-                              {dateLabel(e.date)}　{timeLabel(e.date)}
-                            </small>
-                            <span>{e.title}</span>
-                          </button>
-                          <button
-                            className="disc"
-                            aria-label={'回放第' + (i + 1) + '条手记'}
-                            onClick={() => replay(e.beats, e.date)}
-                          >
-                            <Icon name={state.playing === e.date ? 'pause' : 'play'} size={13} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    {book.length > 0 && (
-                      <div className="delete">
-                        {confirming ? (
-                          <>
-                            <button onClick={() => confirm(false)}>取消</button>
-                            <button
-                              onClick={() => {
-                                session.cancel();
-                                setBook([]);
-                                choose(null);
-                                select(null);
-                                set(initial);
-                                confirm(false);
-                              }}
-                            >
-                              确认清空本机手记
-                            </button>
-                          </>
-                        ) : (
-                          <button onClick={() => confirm(true)}>清空手记</button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className={'content scene' + (island ? ' letter' : '')}>
-                    <h2>{island ? displayTitle : current.title}</h2>
-                    <p>
-                      {island
-                        ? fromFriend
-                          ? invited
-                            ? '现在，接最后一下。'
-                            : '听完两声，接最后一拍。'
-                          : sending
-                            ? '听听三声连起来的样子。'
-                            : beats.length
-                              ? '最后一拍，留给对方。'
-                              : '等它回应过，再来装一封信。'
-                        : viewed
-                          ? '这段节奏，留在了手记里。'
-                          : state.note}
-                    </p>
-                    <div className="art">
-                      <SoundArt
-                        night={night}
-                        island={island}
-                        beats={beats}
-                        pulse={state.pulse}
-                        actor={state.actor}
-                        playing={active}
-                        arrived={beats.length === 3}
-                      />
-                    </div>
-                    {island ? (
-                      <div className="post-actions">
-                        {!beats.length ? (
-                          <button className="post" onClick={() => changeTab('now')}>
-                            去敲两下
-                          </button>
-                        ) : fromFriend ? (
-                          <button className="post" disabled={waiting} onClick={knock}>
-                            {invited
-                              ? '敲一下，接上它'
-                              : waiting
-                                ? '听，第二声要来了'
-                                : '听朋友的两声　▶'}
-                          </button>
-                        ) : (
-                          <>
-                            <div className="send-row">
-                              <button
-                                className="disc"
-                                aria-label="试听明信片"
-                                onClick={() => replay(beats, 'mail')}
-                              >
-                                <Icon name={active ? 'pause' : 'play'} size={14} />
-                              </button>
-                              {sending && !recipient ? (
-                                <button className="post" disabled={replySaved} onClick={addReceived}>
-                                  {replySaved ? '已收进手记' : '收进手记'}
-                                </button>
-                              ) : (
-                                <CopyLink beats={beats} returned={recipient} />
-                              )}
-                            </div>
-                          </>
-                        )}
-                        {letter ? (
-                          <button className="link" onClick={() => ownLetter()}>
-                            写自己的信
-                          </button>
-                        ) : beats.length > 0 ? (
-                          <small>链接仅含节奏和音色，复制后自行发送。</small>
-                        ) : null}
-                      </div>
-                    ) : invited ? (
-                      <button className="knock" onClick={knock}>
-                        接一拍
-                      </button>
-                    ) : beats.length > 1 ? (
-                      <>
-                        <Wave
-                          beats={beats}
-                          active={state.playing === 'now'}
-                          onPlay={() => replay(beats, 'now')}
-                        />
-                        {viewed && (
-                          <div className="history-controls">
-                            <button
-                              className="link"
-                              onClick={() => {
-                                session.cancel();
-                                select(null);
-                              }}
-                            >
-                              回到此刻
-                            </button>
-                            {beats[2]?.by !== 'friend' && (
-                              <button
-                                className="link"
-                                onClick={() => {
-                                  select(null);
-                                  ownLetter(beats);
-                                }}
-                              >
-                                捎出前两声 ↗
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <button className="knock" onClick={knock}>
-                        <Icon name="logo" size={17} />
-                        {session.mode === 'pairing' ? '再敲一下' : '轻敲一下'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <nav className="tabs" aria-label="手机导航">
-                  {Object.entries({ now: '此刻', book: '手记', post: '捎信' }).map(([name, label]) => (
-                    <button
-                      key={name}
-                      aria-pressed={tab === name}
-                      onClick={() => {
-                        changeTab(name);
-                        if (name === 'now') select(null);
-                      }}
-                    >
-                      <Icon name={name} />
-                      {label}
-                    </button>
-                  ))}
-                </nav>
-                <div className="dash" />
-              </div>
-            </section>
+            <Companion
+              env={{ clock, night, saved: saved && islandSaved, preset, care, progress, trait, book, timeLabel, dateLabel }}
+              islands={{ home, port, open: openIsland, decorate: decor => setHome(old => ({ ...old, decor })),
+                preview: kind => { session.unlock(); session.preview(kind); },
+                receive: item => setHome(old => acceptVisit(old, item)) }}
+              live={{ state, session, viewed, ask, active, invited }}
+              mail={{ letter, opening, fromFriend, sending, recipient, replySaved, writing, practice }}
+              actions={{ knock, act, invite, changeTab, replay, select, ownLetter, addReceived, clear,
+                startGame, stopGame, cancel: session.cancel, rename: name => setCare(old => ({ ...old, name })),
+                closeMail: () => { ownLetter(); setWriting(false); set(initial); } }}
+              tab={tab} Icon={Icon} Wave={Wave} CopyLink={CopyLink}
+            />
           </div>
         </main>
-        <section id="light-scenes" className="palette">
-          <div className="line">
-            <h2>六种光场</h2>
-            <small>换一种光，节奏还在。</small>
-          </div>
-          <div className="samples">
-            {LIGHT_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                aria-pressed={preset.id === p.id}
-                onClick={() => {
-                  setPreset(p);
-                  put(skinKey, p.id);
-                  document.querySelector('.lab').scrollIntoView({ block: 'nearest' });
-                }}
-              >
-                <span
-                  style={{
-                    background:
-                      'radial-gradient(circle at 61% 72%, ' +
-                      p.colors.core +
-                      ', ' +
-                      p.colors.blobs[1] +
-                      ' 24%, transparent 62%),linear-gradient(150deg,' +
-                      p.colors.top +
-                      ', ' +
-                      p.colors.bottom +
-                      ')',
-                  }}
-                />
-                {p.subtitle}
-              </button>
-            ))}
-          </div>
-        </section>
+        <CoverWall
+          activePresetId={preset.id} previewPresetId={preview}
+          onPreviewStart={setPreview} onPreviewEnd={() => setPreview(null)}
+          pulseKey={state.phase === 'answer'}
+          onCommit={(id) => {
+            setPreview(null);
+            setPreset(getLightPreset(id));
+            put(skinKey, id);
+            document.querySelector('.lab')?.scrollIntoView({ block: 'center' });
+          }}
+        />
         <footer id="product-idea">
           <div>
             <h2>Robot with Care</h2>
@@ -745,7 +650,7 @@ function App() {
             <small>网页以合成声音和光模拟回应。浏览器可能需要先轻触页面才能播放声音。</small>
             <div className="links">
               <a
-                href="https://github.com/wongolivia336-a11y/knockknock/tree/feat/knock-echo-island"
+                href="https://github.com/wongolivia336-a11y/knockknock/tree/codex/knock-studio"
                 target="_blank"
                 rel="noreferrer"
               >

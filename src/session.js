@@ -1,14 +1,17 @@
+import { gestures, resultFor } from './care.js';
 import { first, pair, duet, formatGap, MAX_GAP, MAX_REPLY } from './rhythm.js';
 
 // One clock owns knocks, replays and invitations. Changing interaction cancels
 // outstanding beats, so an interrupted invitation can't manufacture a reply.
-export function createSession({ sound, change, save, complete, now = () => performance.now() }) {
+export function createSession({ sound, change, save, complete, care = () => {}, now = () => performance.now() }) {
   const pending = new Set();
   let mode = 'idle',
     started = 0,
     sequence = [],
     habit = 0,
-    muted = false;
+    muted = false,
+    practice = false,
+    caress = null;
   function later(ms, callback) {
     const id = setTimeout(() => {
       pending.delete(id);
@@ -20,6 +23,8 @@ export function createSession({ sound, change, save, complete, now = () => perfo
     pending.forEach(clearTimeout);
     pending.clear();
     mode = 'idle';
+    caress = null;
+    practice = false;
     sound.stop();
     change({ phase: 'idle', playing: null });
   }
@@ -58,10 +63,24 @@ export function createSession({ sound, change, save, complete, now = () => perfo
     if (mode === 'catch' || mode === 'reply') {
       const role = mode === 'reply' ? 'friend' : 'me';
       const gap = Math.min(MAX_REPLY, Math.max(60, Math.round(time - started)));
+      const inPractice = practice;
       const result = duet(sequence, gap, role);
       cancel();
       signal(role);
-      if (role === 'friend') complete(result);
+      if (role === 'friend') {
+        complete(result, inPractice);
+        if (inPractice) {
+          if (resultFor(result).matched) {
+            later(250, () => {
+              if (!muted) sound.gesture?.('harbor');
+              change({ actor: 'box', phase: 'answer' }, true);
+            });
+          }
+          present('接到第三拍了', '听听这一回合。', result);
+          later(850, () => change({ phase: 'idle' }));
+          return;
+        }
+      }
       finish(
         result,
         role === 'friend' ? '我接上了朋友的节奏' : '这回，它先敲了',
@@ -82,8 +101,9 @@ export function createSession({ sound, change, save, complete, now = () => perfo
     });
   }
 
-  function invite(opening, letter = false) {
+  function invite(opening, letter = false, demo = false) {
     cancel();
+    practice = demo;
     mode = letter ? 'receiving' : 'opening';
     sequence = opening.slice(0, 2);
     present(letter ? '有两声捎给你' : '听，是它先敲。', '听完两声，再接一下。', []);
@@ -96,6 +116,7 @@ export function createSession({ sound, change, save, complete, now = () => perfo
           mode = letter ? 'reply' : 'catch';
           change({ phase: 'approach', note: '轮到你了。敲一下。' });
           later(MAX_REPLY, () => {
+            practice = false;
             mode = 'idle';
             change({ phase: 'idle', note: letter ? '想好了就再听一次。' : '它安静下来。下次再接也好。' });
           });
@@ -116,24 +137,64 @@ export function createSession({ sound, change, save, complete, now = () => perfo
       change({ phase: 'idle', playing: null });
     });
   }
-  function hold() {
+  function playGesture(kind) {
+    const { title, note } = gestures[kind];
+    if (!muted) sound.gesture?.(kind);
+    change({ phase: kind, actor: 'box', title, note, beats: [] }, true);
+  }
+  function hold(auto = false) {
+    if (['receiving','reply','thinking','opening','catch'].includes(mode)) return;
     cancel();
     mode = 'hold';
     change({ phase: 'pause' });
-    later(310, () => {
-      if (!muted) sound.play('box', true);
-      change({ phase: 'hold', actor: 'box' }, true);
+    later(auto ? 165 : 45, () => {
+      if (caress === 'stroke') return;
+      caress = 'hold';
+      playGesture(caress);
     });
+    if (auto) later(1550, release);
   }
-  function release() {
+  function stroke() {
+    if (mode !== 'hold' || caress === 'stroke') return;
+    caress = 'stroke';
+    playGesture(caress);
+  }
+  function release(aborted = false) {
     if (mode !== 'hold') return;
+    const kind = caress;
+    pending.forEach(clearTimeout);
+    pending.clear();
+    caress = null;
+    mode = 'idle';
+    if (kind && !aborted) care(kind);
+    if (aborted) sound.stop();
+    change({ phase: kind && !aborted ? 'approach' : 'idle' });
+    if (kind && !aborted) later(850 + Math.min(habit, 5) * 250, () => change({ phase: 'idle' }));
+  }
+  function interact(kind) {
+    if (mode !== 'idle' && mode !== 'replay' && mode !== 'pairing') return;
+    if (kind === 'hold') { hold(true); return; }
+    if (!['listen','feed','stroke'].includes(kind)) return;
     cancel();
-    change({ phase: 'approach' });
-    later(850 + Math.min(habit, 5) * 250, () => change({ phase: 'idle' }));
+    mode = kind;
+    playGesture(kind);
+    care(kind);
+    later(kind === 'listen' ? 1940 : 1340, () => {
+      mode = 'idle';
+      change({ phase: 'idle' });
+    });
   }
   return {
     tap,
     hold,
+    stroke,
+    interact,
+    preview(kind) {
+      cancel();
+      if (!muted) sound.gesture?.(kind);
+      change({ phase: kind, actor: 'box' }, true);
+      later(1450, () => change({ phase: 'idle' }));
+    },
     release,
     cancel,
     invite,
